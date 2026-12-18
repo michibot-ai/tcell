@@ -65,6 +65,16 @@ type EventKey struct {
 // the consequence of a forged sequence is acceptable.
 func (ev *EventKey) Encoded() bool { return ev.encoded }
 
+// NewEventKeyEncoded is NewEventKey for a key the caller knows arrived as an escape-sequence
+// encoding rather than as a bare byte. It exists so a test can stand in for a terminal that has
+// been asked to disambiguate keys (xterm's modifyOtherKeys, kitty's CSI-u) without writing the
+// escape sequence and running the parser.
+func NewEventKeyEncoded(k Key, ch rune, mod ModMask) *EventKey {
+	ev := NewEventKey(k, ch, mod)
+	ev.encoded = true
+	return ev
+}
+
 // When returns the time when this Event was created, which should closely
 // match the time when the key was pressed.
 func (ev *EventKey) When() time.Time {
