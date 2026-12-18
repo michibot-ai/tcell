@@ -624,17 +624,24 @@ func (t *tScreen) drawCell(x, y int) int {
 		str = " "
 	}
 	if width > 1 && x+width < t.w {
-		// Clobber over any content in the next cell.
-		// This fixes a problem with some terminals where overwriting two
-		// adjacent single cells with a wide rune would leave an image
-		// of the second cell.  This is a workaround for buggy terminals.
-		t.writeString("  \b\b")
+		// Clobber over content in the next cell, but only when that cell actually holds something.
+		// Some terminals leave an image of a single character that a wide rune overwrote; a blank
+		// cell has no image to leave, and a trailing half of another wide rune is replaced with the
+		// rune itself. Writing the four-byte clobber for every wide cell was the larger half of the
+		// wide-cell output: a full 80-column row of full-width text paid it forty times a row.
+		if next, _, _ := t.cells.Get(x+1, y); next != " " {
+			t.writeString("  \b\b")
+		}
 	}
 
 	t.writeString(str)
 	t.cx += width
 	t.cells.SetDirty(x, y, false)
-	if width > 1 {
+	if width > 1 && (x+width >= t.w || len([]rune(str)) > 1) {
+		// The fallback is two cells wide but not a wide rune, so where the terminal's cursor ends
+		// is not knowable; a real wide rune advances exactly `width` columns, which t.cx now holds.
+		// At the last columns the terminal may be in its pending-wrap state, so the cursor is not
+		// knowable there either — the next row's absolute move is what puts it right.
 		t.cx = -1
 	}
 
