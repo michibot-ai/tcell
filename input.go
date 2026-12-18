@@ -857,7 +857,9 @@ func (ip *inputProcessor) handleCsi(mode rune, params []byte, intermediate []byt
 			if len(P) > 1 {
 				mod = calcModifier(P[1])
 			}
-			ip.post(NewEventKey(key, chr, mod))
+			ev := NewEventKey(key, chr, mod)
+			ev.encoded = true
+			ip.post(ev)
 		}
 		return
 	case '_':
@@ -873,11 +875,14 @@ func (ip *inputProcessor) handleCsi(mode rune, params []byte, intermediate []byt
 				return
 			}
 			if P0 == 27 && len(P) > 2 && P[2] > 0 && P[2] <= 0xff {
+				var ev *EventKey
 				if P[2] < ' ' || P[2] == 0x7F {
-					ip.post(NewEventKey(Key(P[2]), 0, mod))
+					ev = NewEventKey(Key(P[2]), 0, mod)
 				} else {
-					ip.post(NewEventKey(KeyRune, rune(P[2]), mod))
+					ev = NewEventKey(KeyRune, rune(P[2]), mod)
 				}
+				ev.encoded = true
+				ip.post(ev)
 				return
 			}
 		}

@@ -46,6 +46,48 @@ func TestEscDuringCsiResetsParser(t *testing.T) {
 	}
 }
 
+// TestEncodedTellsASpelledKeyFromABareByte pins the distinction notepad-go's raw-paste guard is
+// built on: a terminal that has been asked to disambiguate keys spells a pressed Ctrl+S as an escape
+// sequence (xterm's modifyOtherKeys `CSI 27;5;115~` or kitty's `CSI 115;5u`), while the 0x13 byte of
+// a paste arrives as itself. Both decode to the same KeyCtrlS; only the encoding differs.
+func TestEncodedTellsASpelledKeyFromABareByte(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seq     string
+		key     Key
+		encoded bool
+	}{
+		{"a pasted control byte", "\x13", KeyCtrlS, false},
+		{"xterm modifyOtherKeys", "\x1b[27;5;115~", KeyCtrlS, true},
+		{"kitty CSI-u", "\x1b[115;5u", KeyCtrlS, true},
+		{"a pasted DEL", "\x7f", KeyBackspace, false},
+		{"modifyOtherKeys Ctrl+Backspace", "\x1b[27;5;8~", KeyBackspace, true},
+		{"kitty Ctrl+Backspace", "\x1b[127;5u", KeyBackspace, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evch := make(chan Event, 8)
+			p := NewInputProcessor(evch)
+			p.ScanUTF8([]byte(tc.seq))
+			close(evch)
+			var got *EventKey
+			for ev := range evch {
+				if k, ok := ev.(*EventKey); ok {
+					got = k
+				}
+			}
+			if got == nil {
+				t.Fatalf("%q produced no key", tc.seq)
+			}
+			if got.Key() != tc.key {
+				t.Fatalf("%q decoded to key %v (%d), want %v", tc.seq, got.Key(), int(got.Key()), tc.key)
+			}
+			if got.Encoded() != tc.encoded {
+				t.Fatalf("%q has Encoded()=%v, want %v", tc.seq, got.Encoded(), tc.encoded)
+			}
+		})
+	}
+}
+
 // TestEscDuringSs3ResetsParser verifies that an ESC byte received while
 // the parser is in SS3 state correctly transitions to escape state per
 // ECMA-48 §5.3.1.

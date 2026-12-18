@@ -47,7 +47,23 @@ type EventKey struct {
 	mod ModMask
 	key Key
 	ch  rune
+	// encoded is whether this key arrived as an escape-sequence encoding (CSI-u, xterm's
+	// modifyOtherKeys, or another key protocol) rather than as a bare byte. A terminal writes a
+	// paste as the bytes themselves, so a control byte inside an unmarked paste is never encoded;
+	// a key the reader pressed may be, once the terminal has been asked to disambiguate keys.
+	encoded bool
 }
+
+// Encoded reports whether the key arrived as an escape-sequence encoding rather than as a bare
+// byte. It is how an application can tell a key press that the terminal spelled out from a control
+// byte that came with a paste: the terminal does not rewrite pasted text, so a pasted 0x13 is not
+// encoded even when a pressed Ctrl+S is.
+//
+// It is evidence about the encoding, not about the person's intent: a pasted text that itself
+// contains an escape sequence is decoded like any other sequence by the parser. An application that
+// must be safe against that should treat an encoded control key as a key it can dispatch only where
+// the consequence of a forged sequence is acceptable.
+func (ev *EventKey) Encoded() bool { return ev.encoded }
 
 // When returns the time when this Event was created, which should closely
 // match the time when the key was pressed.
