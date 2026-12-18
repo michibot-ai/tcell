@@ -190,6 +190,7 @@ func (t *tScreen) Init() error {
 	if e := t.initialize(); e != nil {
 		return e
 	}
+	t.tty = observeTty(t.tty)
 
 	t.keychan = make(chan []byte, 10)
 
