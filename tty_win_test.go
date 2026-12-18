@@ -85,3 +85,22 @@ func TestEncodeWinKeyRecordFallbackIgnoresRelease(t *testing.T) {
 		t.Fatalf("encodeWinKeyRecord() = %q, want %q", got, "AAA")
 	}
 }
+
+// TestWinTtyReadDrainsWholeRecords pins the input-path change: records are queued as whole
+// encodings and Read hands out their bytes without a 10 ms wait between them. What must not change
+// is the byte stream: the two records below come out in order and split only at the caller's buffer.
+func TestWinTtyReadDrainsWholeRecords(t *testing.T) {
+	w := &winTty{buf: make(chan []byte, 2), stopQ: make(chan struct{})}
+	w.buf <- []byte("abc")
+	w.buf <- []byte("def")
+
+	buf := make([]byte, 4)
+	n, err := w.Read(buf)
+	if err != nil || string(buf[:n]) != "abcd" {
+		t.Fatalf("first Read = %q, %v; want %q, nil", buf[:n], err, "abcd")
+	}
+	n, err = w.Read(buf)
+	if err != nil || string(buf[:n]) != "ef" {
+		t.Fatalf("second Read = %q, %v; want %q, nil", buf[:n], err, "ef")
+	}
+}

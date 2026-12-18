@@ -20,7 +20,7 @@ package tcell
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -73,8 +73,23 @@ func encodeWinKeyRecord(data [16]byte, surrogate *rune) []byte {
 		if keyDown {
 			kd = 1
 		}
-		return fmt.Appendf(nil, "\x1b[%d;%d;%d;%d;%d;%d_",
-			virtualKey, scanCode, wc, kd, controlState, max(1, repeat))
+		// Build the win32-input-mode record without fmt: a paste is thousands of these records and
+		// fmt.Appendf with six verbs was a measurable part of the Windows input path. The bytes are
+		// identical to "\x1b[%d;%d;%d;%d;%d;%d_".
+		out := make([]byte, 0, 32)
+		out = append(out, 0x1b, '[')
+		out = strconv.AppendInt(out, int64(virtualKey), 10)
+		out = append(out, ';')
+		out = strconv.AppendInt(out, int64(scanCode), 10)
+		out = append(out, ';')
+		out = strconv.AppendInt(out, int64(wc), 10)
+		out = append(out, ';')
+		out = strconv.AppendInt(out, int64(kd), 10)
+		out = append(out, ';')
+		out = strconv.AppendInt(out, int64(controlState), 10)
+		out = append(out, ';')
+		out = strconv.AppendInt(out, int64(max(1, repeat)), 10)
+		return append(out, '_')
 	}
 
 	if !keyDown {
@@ -85,7 +100,7 @@ func encodeWinKeyRecord(data [16]byte, surrogate *rune) []byte {
 	decodedRunes := decodeUTF16Rune(surrogate, wc)
 	for range max(1, repeat) {
 		for _, decoded := range decodedRunes {
-			encoded = append(encoded, []byte(string(decoded))...)
+			encoded = utf8.AppendRune(encoded, decoded)
 		}
 	}
 	return encoded
@@ -119,7 +134,8 @@ func decodeUTF16Rune(surrogate *rune, wc rune) []rune {
 }
 
 type winTty struct {
-	buf        chan byte
+	buf        chan []byte
+	pending    []byte
 	out        syscall.Handle
 	in         syscall.Handle
 	cancelFlag syscall.Handle
@@ -138,26 +154,43 @@ type winTty struct {
 }
 
 func (w *winTty) Read(b []byte) (int, error) {
-	// first character read blocks
-	var num int
-	select {
-	case c := <-w.buf:
-		b[0] = c
-		num++
-	case <-w.stopQ:
-		// stopping, so make sure we eat everything, which might require
-		// very short sleeps to ensure all buffered data is consumed.
-		break
+	if len(b) == 0 {
+		return 0, nil
 	}
-
-	// second character read is non-blocking
-	for ; num < len(b); num++ {
+	num := 0
+	// Hand back whatever is left of the last record first. A record is at most one key's encoding,
+	// so this is usually a single copy and never a wait.
+	if len(w.pending) > 0 {
+		n := copy(b, w.pending)
+		w.pending = w.pending[n:]
+		num = n
+	}
+	if num == len(b) {
+		return num, nil
+	}
+	// The first read blocks for input, as before. After that, drain every record already waiting
+	// and return: the input loop parses a full chunk, so a short read costs a second pass, while a
+	// 10 ms timer per read cost far more than the coalescing it was buying.
+	if num == 0 {
 		select {
-		case c := <-w.buf:
-			b[num] = c
-		case <-time.After(time.Millisecond * 10):
+		case chunk := <-w.buf:
+			w.pending = chunk
+		case <-w.stopQ:
 			return num, nil
 		}
+	}
+	for num < len(b) {
+		if len(w.pending) == 0 {
+			select {
+			case chunk := <-w.buf:
+				w.pending = chunk
+			default:
+				return num, nil
+			}
+		}
+		n := copy(b[num:], w.pending)
+		w.pending = w.pending[n:]
+		num += n
 	}
 	return num, nil
 }
@@ -229,9 +262,10 @@ func (w *winTty) getConsoleInput() error {
 			ir := rec[i]
 			switch ir.typ {
 			case keyEvent:
-				for _, chr := range encodeWinKeyRecord(ir.data, &w.surrogate) {
+				encoded := encodeWinKeyRecord(ir.data, &w.surrogate)
+				if len(encoded) > 0 {
 					select {
-					case w.buf <- chr:
+					case w.buf <- encoded:
 					case <-w.stopQ:
 						break loop
 					}
@@ -274,6 +308,7 @@ func (w *winTty) Start() error {
 		return errors.New("already engaged")
 	}
 	_, _, _ = procFlushConsoleInputBuffer.Call(uintptr(w.in))
+	w.pending = nil
 	w.stopQ = make(chan struct{})
 	cf, _, err := procCreateEvent.Call(
 		uintptr(0),
@@ -330,7 +365,7 @@ func NewDevTty() (Tty, error) {
 		_ = syscall.Close(w.in)
 		return nil, err
 	}
-	w.buf = make(chan byte, 128)
+	w.buf = make(chan []byte, 128)
 
 	_, _, _ = procGetConsoleScreenBufferInfo.Call(uintptr(w.out), uintptr(unsafe.Pointer(&w.oscreen)))
 	_, _, _ = procGetConsoleMode.Call(uintptr(w.out), uintptr(unsafe.Pointer(&w.oomode)))
