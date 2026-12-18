@@ -9,7 +9,7 @@ changes are not in this fork.
 - Fork: <https://github.com/michibot-ai/tcell>
 - Base tag: `v2.13.10` = `7c37ddd3c55ded4b6415385aeada0006bafdc68b` (2026-05-06)
 - Upstream v2 HEAD at fork creation: `360b93f6eda6b4fbee4ee9c95295e702fa88458e` (2026-10-06)
-- Fork release tag: `v2.13.11-np1` — the commit this file documents (see `git show`)
+- Fork release tag: `v2.13.11-np2` — the commit this file documents (see `git show`)
 
 ## Why the base is 360b93f6 and not the v2.13.10 tag
 
@@ -37,6 +37,7 @@ one commit (`c772151`) is already in `v2.13.10` as `55302dd`.
 |---|---|---|---|
 | `2380975` | `writestat.go`, `tscreen.go` (Init) | U-TUI-50 needs the frame writer's own write count and bytes; a PTY parent's read chunks are not a write count | `TCELL_WRITE_LOG=<path>` records one line per final `Tty.Write`: `<unix-ns> <written> <offered>`. Off unless set; one nil check otherwise |
 | `cef614f` | `tscreen.go`, `tscreen_draw_test.go` | a real wide rune advances two columns, so the next wide cell needs no cursor move; the #976 clobber is only needed when the covered cell holds a single character | a full 80-column row of full-width text sends one cursor address per row instead of one per character, and a blank next cell no longer gets the four-byte `  \b\b` |
+| `41a9efb` | `tscreen.go`, `tscreen_draw_test.go` | the deferred end marker was written after the body, so every frame was two writes | the synchronized-update block (`?2026h` … `?2026l`) leaves in one `Write`, so a frame over the 4,095-byte PTY buffer is not split at the buffer size |
 | `9bd01af` | `tty_win.go`, `tty_win_test.go` | the Windows input path sent each byte of each encoded key through a channel and used a 10 ms timer per read; a pasted page is thousands of records | records travel as whole byte slices, `Read` drains queued records, and the win32 record is built with `strconv.AppendInt` instead of `fmt.Appendf`. Encoded bytes are unchanged |
 
 The `? ` no-full-width fallback still sets the cursor unknown, and a wide rune at the last columns
