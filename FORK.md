@@ -48,7 +48,7 @@ promised.
 
 1. `git fetch upstream v2 --tags` (add `https://github.com/gdamore/tcell` as `upstream` if missing).
 2. `git log --oneline <last-base>..upstream/v2` and `git diff --stat <last-base>..upstream/v2`.
-3. If the new head is still v2 and has no API change, merge or rebase the fork's three patch commits
+3. If the new head is still v2 and has no API change, merge or rebase the fork's four patch commits
    onto it. If a patch conflicts, read the upstream commit that touched the same lines first: the
    clobber in `drawCell` and the win32 record encoding are the two places upstream has changed before.
 4. Never move the base to v3 or to `main`; never add a v3-only import or signature.
