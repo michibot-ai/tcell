@@ -763,8 +763,12 @@ func (t *tScreen) draw() {
 	t.buffering = true
 	t.startBuffering()
 	defer func() {
-		t.buffering = false
-		t.endBuffering()
+		if t.buffering {
+			// A panic left the synchronized-update block open: close it directly, as before, so
+			// the terminal is not left waiting for the end marker.
+			t.buffering = false
+			t.endBuffering()
+		}
 	}()
 
 	// hide the cursor while we move stuff around
@@ -792,6 +796,12 @@ func (t *tScreen) draw() {
 	// restore the cursor
 	t.showCursor()
 
+	// Close the synchronized-update block into the same buffer and send the frame once. Ending the
+	// block after the write made every frame two writes (`?2026h`-and-body, then `?2026l`), and the
+	// split is at the PTY buffer's size: a frame at or over 4,095 bytes could be seen in pieces by a
+	// terminal that does not implement DEC 2026.
+	t.endBuffering()
+	t.buffering = false
 	_, _ = t.buf.WriteTo(t.tty)
 }
 

@@ -137,3 +137,44 @@ func TestMixedGraphemesReachTheWriter(t *testing.T) {
 		t.Errorf("the mixed row used %d cursor addresses for %d graphemes: %q", got, len(want), out)
 	}
 }
+
+// writeCountingTty records each Write call, which is the boundary the frame count is about.
+type writeCountingTty struct {
+	writes [][]byte
+}
+
+func (w *writeCountingTty) Read([]byte) (int, error) { return 0, nil }
+func (w *writeCountingTty) Write(b []byte) (int, error) {
+	w.writes = append(w.writes, append([]byte(nil), b...))
+	return len(b), nil
+}
+func (w *writeCountingTty) Close() error        { return nil }
+func (w *writeCountingTty) Start() error        { return nil }
+func (w *writeCountingTty) Stop() error         { return nil }
+func (w *writeCountingTty) Drain() error        { return nil }
+func (w *writeCountingTty) NotifyResize(func()) {}
+func (w *writeCountingTty) WindowSize() (WindowSize, error) {
+	return WindowSize{Width: 20, Height: 2}, nil
+}
+
+// TestAFrameIsOneWrite is the U-TUI-50 write boundary: the synchronized-update start, the body and
+// the end marker leave in one Write. Upstream's defer ended the block after the body had been
+// written, so every frame was two writes and a frame at the PTY buffer's size could be split.
+func TestAFrameIsOneWrite(t *testing.T) {
+	s := drawTestScreen(8, 2)
+	s.startSyncOut = "\x1b[?2026h"
+	s.endSyncOut = "\x1b[?2026l"
+	tty := &writeCountingTty{}
+	s.tty = tty
+	s.cells.Put(0, 0, "あ", StyleDefault)
+
+	s.draw()
+
+	if len(tty.writes) != 1 {
+		t.Fatalf("a frame made %d writes, want one (the sync start, body and end in one buffer)", len(tty.writes))
+	}
+	out := string(tty.writes[0])
+	if !strings.HasPrefix(out, "\x1b[?2026h") || !strings.HasSuffix(out, "\x1b[?2026l") {
+		t.Fatalf("the one write does not carry the whole synchronized-update block: %q", out)
+	}
+}
